@@ -31,7 +31,7 @@ class PunchesEventMapping:
     work_date_col: str | None
     time_col: str | None
     datetime_col: str | None
-    direction_col: str
+    direction_col: str | None
     gate_col: str | None
 
 
@@ -83,11 +83,10 @@ def detect_punches_mode(df: pd.DataFrame) -> str:
     has_in = auto_pick_column(df, ["in_time", "上班", "上班时间", "签到时间", "上班打卡时间"]) is not None
     has_out = auto_pick_column(df, ["out_time", "下班", "下班时间", "签退时间", "下班打卡时间"]) is not None
     has_dt = auto_pick_column(df, ["datetime", "打卡时间", "刷卡时间", "时间", "timestamp", "check_time"]) is not None
-    has_dir = auto_pick_column(df, ["direction", "进出", "进出方向", "方向", "出入", "出入方向", "in_out", "type"]) is not None
 
     if has_in and has_out:
         return "daily"
-    if has_dt and has_dir:
+    if has_dt:
         return "event"
     return "daily"
 
@@ -126,9 +125,9 @@ def build_punches_event_mapping(df: pd.DataFrame) -> PunchesEventMapping:
     direction = auto_pick_column(df, ["direction", "进出", "进出方向", "方向", "出入", "出入方向", "in_out", "type"]) 
     gate = auto_pick_column(df, ["gate", "出入口", "门禁点", "通道", "位置", "出入口名称", "门"]) 
 
-    if not emp_id or not direction or (not dt and not (work_date and t)):
+    if not emp_id or (not dt and not (work_date and t)):
         raise ValueError(
-            "打卡记录表（进出明细）需要至少包含工号、方向、打卡时间（或 日期+时刻）列。已检测列: "
+            "打卡记录表（打卡明细）需要至少包含工号、打卡时间（或 日期+时刻）列。已检测列: "
             + ", ".join([str(c) for c in df.columns])
         )
     return PunchesEventMapping(
@@ -234,7 +233,9 @@ def clean_punches_daily(df: pd.DataFrame, mapping: PunchesDailyMapping) -> pd.Da
 
 
 def clean_punches_event(df: pd.DataFrame, mapping: PunchesEventMapping) -> pd.DataFrame:
-    keep: list[str] = [mapping.emp_id_col, mapping.direction_col]
+    keep: list[str] = [mapping.emp_id_col]
+    if mapping.direction_col:
+        keep.append(mapping.direction_col)
     if mapping.datetime_col:
         keep.append(mapping.datetime_col)
     if mapping.work_date_col:
@@ -245,7 +246,9 @@ def clean_punches_event(df: pd.DataFrame, mapping: PunchesEventMapping) -> pd.Da
         keep.append(mapping.gate_col)
 
     raw = df[keep].copy()
-    ren: dict[str, str] = {mapping.emp_id_col: "emp_id", mapping.direction_col: "direction"}
+    ren: dict[str, str] = {mapping.emp_id_col: "emp_id"}
+    if mapping.direction_col:
+        ren[mapping.direction_col] = "direction"
     if mapping.datetime_col:
         ren[mapping.datetime_col] = "datetime"
     if mapping.work_date_col:
@@ -266,9 +269,14 @@ def clean_punches_event(df: pd.DataFrame, mapping: PunchesEventMapping) -> pd.Da
         )
 
     raw["work_date"] = raw["event_ts"].dt.date
+    if "direction" not in raw.columns:
+        raw["direction"] = ""
     raw["direction_norm"] = raw["direction"].astype(str).str.strip().str.lower()
     raw["is_in"] = raw["direction_norm"].apply(_is_in)
     raw["is_out"] = raw["direction_norm"].apply(_is_out)
+    if mapping.direction_col is None:
+        raw["is_in"] = True
+        raw["is_out"] = True
     if "gate" not in raw.columns:
         raw["gate"] = "未知"
     raw["gate"] = raw["gate"].astype(str).str.strip().replace({"nan": ""})

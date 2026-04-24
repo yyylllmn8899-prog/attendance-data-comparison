@@ -22,18 +22,14 @@ if len(pairs) == 0:
     st.info("当前结果没有可疑对。")
     st.stop()
 
-depts = sorted({p["dept"] for p in pairs})
 risks = ["低", "中", "高"]
 
 with st.sidebar:
-    selected_dept = st.selectbox("部门", options=["全部"] + depts, index=0)
     selected_risk = st.selectbox("风险等级", options=["全部"] + risks, index=0)
     min_similarity = st.slider("最小相似度（%）", 0, 100, 60, 1)
 
 filtered = []
 for p in pairs:
-    if selected_dept != "全部" and p["dept"] != selected_dept:
-        continue
     if selected_risk != "全部" and p["risk_level"] != selected_risk:
         continue
     if p["similarity"] * 100 < float(min_similarity):
@@ -44,9 +40,8 @@ st.subheader("可疑对列表")
 st.dataframe(
     [
         {
-            "部门": p["dept"],
-            "员工A": f"{p['a']['name']}({p['a']['emp_id']})",
-            "员工B": f"{p['b']['name']}({p['b']['emp_id']})",
+            "工号A": f"{p['a']['name']}({p['a']['emp_id']})",
+            "工号B": f"{p['b']['name']}({p['b']['emp_id']})",
             "相似度": f"{p['similarity'] * 100:.0f}%",
             "共同工作日": p["shared_days"],
             "风险等级": p["risk_level"],
@@ -77,7 +72,7 @@ st.download_button(
 )
 
 options = [
-    f"{p['dept']}｜{p['a']['name']}({p['a']['emp_id']}) vs {p['b']['name']}({p['b']['emp_id']})"
+    f"{p['a']['name']}({p['a']['emp_id']}) vs {p['b']['name']}({p['b']['emp_id']})"
     for p in filtered
 ]
 

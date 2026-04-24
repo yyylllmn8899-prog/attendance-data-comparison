@@ -61,6 +61,21 @@ def test_clean_event_punches() -> None:
     assert str(r1["gate_out"]) == "北门"
 
 
+def test_clean_event_punches_without_direction() -> None:
+    punches_raw = pd.DataFrame(
+        [
+            {"工号": "001", "刷卡时间": "2026-03-03 09:01:00", "出入口": "北门"},
+            {"工号": "001", "刷卡时间": "2026-03-03 18:02:00", "出入口": "北门"},
+            {"工号": "001", "刷卡时间": "2026-03-03 12:00:00", "出入口": "北门"},
+        ]
+    )
+    p_map = build_punches_event_mapping(punches_raw)
+    punches = clean_punches_event(punches_raw, p_map)
+    r1 = punches[punches["emp_id"].eq("001")].iloc[0]
+    assert pd.to_datetime(r1["in_time"]).strftime("%H:%M") == "09:01"
+    assert pd.to_datetime(r1["out_time"]).strftime("%H:%M") == "18:02"
+
+
 def test_read_and_concat_tables_csv() -> None:
     a = "工号,姓名,部门\n001,张三,研发\n"
     b = "工号,姓名,部门\n002,李四,研发\n"

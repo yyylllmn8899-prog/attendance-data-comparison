@@ -18,12 +18,18 @@ class Employee:
 
 def analyze_suspicious_pairs(
     *,
-    employees: pd.DataFrame,
+    employees: pd.DataFrame | None,
     punches: pd.DataFrame,
     time_threshold_minutes: int,
     similarity_threshold: float,
     min_shared_days: int,
 ) -> dict:
+    if employees is None:
+        emp_ids = sorted({str(x) for x in punches.get("emp_id", pd.Series(dtype=str)).dropna().tolist()})
+        employees = pd.DataFrame(
+            [{"emp_id": emp_id, "name": emp_id, "dept": "全部"} for emp_id in emp_ids]
+        )
+
     emps = [Employee(**r) for r in employees.to_dict(orient="records")]
     emp_by_id = {e.emp_id: e for e in emps}
 
@@ -155,4 +161,3 @@ def analyze_suspicious_pairs(
 def _fmt_time(value) -> str:
     ts = pd.to_datetime(value)
     return ts.strftime("%H:%M")
-

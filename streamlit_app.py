@@ -7,13 +7,10 @@ import streamlit as st
 from attendance_tool.analyzer import analyze_suspicious_pairs
 from attendance_tool.compact_json import build_compact_json
 from attendance_tool.file_upload import (
-    EmployeeMapping,
     PunchesDailyMapping,
     PunchesEventMapping,
-    build_employee_mapping,
     build_punches_daily_mapping,
     build_punches_event_mapping,
-    clean_employees,
     clean_punches_daily,
     clean_punches_event,
     detect_punches_mode,
@@ -39,44 +36,6 @@ def _opt_index(options: list[str], current: str | None) -> int:
     if current and current in options:
         return options.index(current)
     return 0
-
-
-def _render_employee_mapping_ui(state: dict, df: pd.DataFrame) -> None:
-    cols = [str(c) for c in df.columns]
-    suggested_emp_id = None
-    suggested_dept = None
-    suggested_name = None
-    try:
-        sug = build_employee_mapping(df)
-        suggested_emp_id = sug.emp_id_col
-        suggested_dept = sug.dept_col
-        suggested_name = sug.name_col
-    except Exception:
-        pass
-
-    state.setdefault("emp_map_emp_id_col", suggested_emp_id or (cols[0] if cols else ""))
-    state.setdefault("emp_map_dept_col", suggested_dept or (cols[0] if cols else ""))
-    state.setdefault("emp_map_name_col", suggested_name)
-
-    state["emp_map_emp_id_col"] = st.selectbox(
-        "工号列",
-        options=cols,
-        index=_opt_index(cols, state.get("emp_map_emp_id_col")),
-    )
-    state["emp_map_dept_col"] = st.selectbox(
-        "部门列",
-        options=cols,
-        index=_opt_index(cols, state.get("emp_map_dept_col")),
-    )
-    name_options = ["（无）"] + cols
-    current_name = state.get("emp_map_name_col") or "（无）"
-    state["emp_map_name_col"] = st.selectbox(
-        "姓名列（可选）",
-        options=name_options,
-        index=_opt_index(name_options, current_name),
-    )
-
-
 def _render_punches_mapping_ui(state: dict, df: pd.DataFrame) -> None:
     cols = [str(c) for c in df.columns]
     detected = detect_punches_mode(df)
@@ -103,7 +62,7 @@ def _render_punches_mapping_ui(state: dict, df: pd.DataFrame) -> None:
         state.setdefault("p_event_datetime_col", getattr(suggested, "datetime_col", None))
         state.setdefault("p_event_work_date_col", getattr(suggested, "work_date_col", None))
         state.setdefault("p_event_time_col", getattr(suggested, "time_col", None))
-        state.setdefault("p_event_direction_col", getattr(suggested, "direction_col", None) or (cols[0] if cols else ""))
+        state.setdefault("p_event_direction_col", getattr(suggested, "direction_col", None))
         state.setdefault("p_event_gate_col", getattr(suggested, "gate_col", None))
 
         state["p_event_emp_id_col"] = st.selectbox(
@@ -136,10 +95,12 @@ def _render_punches_mapping_ui(state: dict, df: pd.DataFrame) -> None:
             index=_opt_index(time_options, current_time),
         )
 
+        dir_options = ["（无）"] + cols
+        current_dir = state.get("p_event_direction_col") or "（无）"
         state["p_event_direction_col"] = st.selectbox(
-            "方向列（进/出）",
-            options=cols,
-            index=_opt_index(cols, state.get("p_event_direction_col")),
+            "方向列（可选）",
+            options=dir_options,
+            index=_opt_index(dir_options, current_dir),
         )
 
         gate_options = ["（无）"] + cols
@@ -203,17 +164,6 @@ def _render_punches_mapping_ui(state: dict, df: pd.DataFrame) -> None:
         )
 
 
-def build_employee_mapping_from_state(state: dict) -> EmployeeMapping:
-    emp_id = state.get("emp_map_emp_id_col")
-    dept = state.get("emp_map_dept_col")
-    name = state.get("emp_map_name_col")
-    if not emp_id or not dept:
-        raise ValueError("请先完成员工信息表字段映射（至少选择工号列与部门列）")
-    if name == "（无）":
-        name = None
-    return EmployeeMapping(emp_id_col=emp_id, name_col=name, dept_col=dept)
-
-
 def build_punches_daily_mapping_from_state(state: dict) -> PunchesDailyMapping:
     emp_id = state.get("p_daily_emp_id_col")
     work_date = state.get("p_daily_work_date_col")
@@ -255,9 +205,11 @@ def build_punches_event_mapping_from_state(state: dict) -> PunchesEventMapping:
         t = None
     if gate == "（无）":
         gate = None
+    if direction == "（无）":
+        direction = None
 
-    if not emp_id or not direction:
-        raise ValueError("请先完成打卡记录表字段映射（进出明细：工号/方向/时间）")
+    if not emp_id:
+        raise ValueError("请先完成打卡记录表字段映射（至少选择工号列）")
     if not dt and not (d and t):
         raise ValueError("进出明细需要选择打卡时间列，或同时选择日期列+时刻列")
 
@@ -275,19 +227,12 @@ def _ensure_results(state: dict) -> None:
     if state.get("data_source") == "示例数据":
         employees, punches = load_mock_data(state["mock_dataset"])
     else:
-        employees_files = state.get("employees_files") or []
         punches_files = state.get("punches_files") or []
-        if not employees_files or not punches_files:
-            raise ValueError("请先上传员工信息表与打卡记录表")
+        if not punches_files:
+            raise ValueError("请先上传考勤列表")
 
-        employees_raw = _read_and_concat_tables_cached(employees_files)
         punches_raw = _read_and_concat_tables_cached(punches_files)
-
-        try:
-            emp_mapping = build_employee_mapping_from_state(state)
-        except Exception:
-            emp_mapping = build_employee_mapping(employees_raw)
-        employees = clean_employees(employees_raw, emp_mapping)
+        employees = None
 
         punch_mode = state.get("punch_mode") or detect_punches_mode(punches_raw)
         if punch_mode == "event":
@@ -330,40 +275,23 @@ with st.sidebar:
             index=0 if state["mock_dataset"] == "基础样例" else 1,
         )
     else:
-        emp_files = st.file_uploader(
-            "员工信息表（xlsx/csv，可多选）",
-            type=["xlsx", "xls", "csv"],
-            accept_multiple_files=True,
-            key="employees_uploader",
-        )
         punch_files = st.file_uploader(
-            "打卡记录表（xlsx/csv，可多选）",
+            "考勤列表（xlsx/csv，可多选）",
             type=["xlsx", "xls", "csv"],
             accept_multiple_files=True,
             key="punches_uploader",
         )
-
-        emp_selected = emp_files or []
         punch_selected = punch_files or []
-        st.caption(f"已选择：员工表 {len(emp_selected)} 个｜打卡表 {len(punch_selected)} 个")
+        st.caption(f"已选择：考勤列表 {len(punch_selected)} 个")
 
-        if emp_files is not None:
-            state["employees_files"] = [{"name": f.name, "bytes": f.getvalue()} for f in emp_selected]
         if punch_files is not None:
             state["punches_files"] = [{"name": f.name, "bytes": f.getvalue()} for f in punch_selected]
 
-        if state.get("employees_files"):
-            employees_preview = _read_and_concat_tables_cached(state["employees_files"])
-            with st.expander("预览：员工信息表（前 10 行）", expanded=False):
-                st.dataframe(employees_preview.head(10), use_container_width=True)
-            with st.expander("字段映射：员工信息表", expanded=False):
-                _render_employee_mapping_ui(state, employees_preview)
-
         if state.get("punches_files"):
             punches_preview = _read_and_concat_tables_cached(state["punches_files"])
-            with st.expander("预览：打卡记录表（前 10 行）", expanded=False):
+            with st.expander("预览：考勤列表（前 10 行）", expanded=False):
                 st.dataframe(punches_preview.head(10), use_container_width=True)
-            with st.expander("字段映射：打卡记录表", expanded=False):
+            with st.expander("字段映射：考勤列表", expanded=False):
                 _render_punches_mapping_ui(state, punches_preview)
 
     st.markdown("### 参数")
@@ -393,9 +321,8 @@ with st.sidebar:
     col_a, col_b = st.columns(2)
     run_disabled = False
     if state.get("data_source") == "上传文件":
-        has_emp = len(st.session_state.get("employees_uploader") or []) > 0
         has_punch = len(st.session_state.get("punches_uploader") or []) > 0
-        run_disabled = not (has_emp and has_punch)
+        run_disabled = not has_punch
     run = col_a.button("开始比对", type="primary", use_container_width=True, disabled=run_disabled)
     reset = col_b.button("重置结果", use_container_width=True)
 
@@ -403,7 +330,7 @@ with st.sidebar:
         state["result"] = None
 
 st.title("工作台（比对运行）")
-st.caption("上传员工信息表与打卡记录表后，按规则对同部门员工做两两相似度比对，输出可疑配对与逐日明细。")
+st.caption("上传一个或多个考勤列表后，对不同工号的考勤进出时间相似度进行两两比对，输出可疑配对与逐日明细。")
 
 if run:
     with st.spinner("正在比对…"):
@@ -437,9 +364,8 @@ else:
     st.dataframe(
         [
             {
-                "部门": p["dept"],
-                "员工A": f"{p['a']['name']}({p['a']['emp_id']})",
-                "员工B": f"{p['b']['name']}({p['b']['emp_id']})",
+                "工号A": f"{p['a']['name']}({p['a']['emp_id']})",
+                "工号B": f"{p['b']['name']}({p['b']['emp_id']})",
                 "相似度": f"{p['similarity'] * 100:.0f}%",
                 "共同工作日": p["shared_days"],
                 "高度相似天数": p["similar_days"],
@@ -455,7 +381,7 @@ else:
     st.markdown("#### 逐日比对详情")
     for p in pairs[:20]:
         title = (
-            f"{p['dept']}｜{p['a']['name']}({p['a']['emp_id']})"
+            f"{p['a']['name']}({p['a']['emp_id']})"
             f"  vs  {p['b']['name']}({p['b']['emp_id']})"
             f"｜相似度 {p['similarity'] * 100:.0f}%｜{p['risk_level']}"
         )

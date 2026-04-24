@@ -3,7 +3,6 @@ def get_or_init_state(session_state) -> dict:
         session_state["attendance_state"] = {
             "data_source": "上传文件",
             "mock_dataset": "基础样例",
-            "employees_files": [],
             "punches_files": [],
             "time_threshold_minutes": 5,
             "similarity_threshold": 0.7,
